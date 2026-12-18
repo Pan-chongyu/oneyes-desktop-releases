@@ -40,9 +40,9 @@ test('personalized installers keep signed platform artifacts and stable OTA isol
 })
 
 test('macOS only repeats the full packaged smoke test after initial focus loss', () => {
-  const body = personalized.match(/python3 - "[^"\n]+\/macos\/OneYes\.app" <<'PY'\r?\n([\s\S]*?)\r?\n          PY/)[1]
-    .replace(/^          /gm, '')
+  const body = readFileSync(new URL('./referral-smoke.py', import.meta.url), 'utf8')
   const simulate = [
+    '__file__ = "referral-smoke.py"',
     'import json, os, subprocess, sys, time',
     'os.environ["RUNNER_TEMP"] = "/tmp"',
     'class Observer:',
@@ -99,7 +99,7 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
 })
 
 test('only the exact running bundle with an onscreen main window gets a single activation', () => {
-  const helper = personalized.match(/<<'SWIFT'\r?\n([\s\S]*?)\r?\n          SWIFT/)[1]
+  const helper = readFileSync(new URL('./FirstWindow.swift', import.meta.url), 'utf8')
   assert.match(helper, /bundleURL\?\.resolvingSymlinksInPath\(\).path == bundle/)
   assert.match(helper, /pid.int32Value == app.processIdentifier/)
   assert.match(helper, /optionOnScreenOnly/)
@@ -111,9 +111,9 @@ test('only the exact running bundle with an onscreen main window gets a single a
 
 test('preflight executes the full production startup step against both pinned macOS bundles', () => {
   const preflight = workflow('referral-focus-test')
-  const actual = preflight.split('Run the complete referral startup step on a real release')[1].split(/run: \|\r?\n/)[1]
-  const expected = personalized.split('Smoke test packaged macOS Sparkle startup')[1].split(/run: \|\r?\n/)[1].split(/\r?\n      - /)[0]
-  assert.equal(actual.trimEnd(), expected.trimEnd().replace('${{ matrix.bundle_root }}', 'bundle'))
+  assert.ok(preflight.includes('python3 ../.github/scripts/referral-smoke.py bundle/macos/OneYes.app'))
+  assert.ok(personalized.includes('python3 .referral-tools/.github/scripts/referral-smoke.py'))
+  assert.ok(personalized.includes('ref: ${{ github.sha }}'))
   for (const arch of ['x86_64','aarch64']) {
     assert.ok(preflight.includes('app: OneYes_darwin-' + arch + '.app.tar.gz'))
     assert.ok(preflight.includes('dmg: OneYes_darwin-' + arch + '.dmg'))
