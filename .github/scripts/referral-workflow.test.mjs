@@ -108,3 +108,17 @@ test('only the exact running bundle with an onscreen main window gets a single a
   assert.equal(helper.split('try request.run()').length, 2)
   assert.match(helper, /exit\(request.terminationStatus\)/)
 })
+
+test('native preflight extracts only the actual packaged smoke step with valid heredoc boundaries', () => {
+  const driver = workflow('referral-focus-test').split('Run the complete referral startup step on a real release')[1]
+  const extractor = driver.match(/python3 - <<'PY'\r?\n([\s\S]*?)\r?\n          PY/)[1].replace(/^          /gm, '')
+  const result = spawnSync(process.platform === 'win32' ? 'python' : 'python3',
+    ['-c', 'import sys\nfrom pathlib import Path\nPath.read_text = lambda self: sys.stdin.read()\nPath.write_text = lambda self, text: print(text, end="")\n' + extractor],
+    { encoding:'utf8', input:personalized, timeout:5000 })
+  assert.equal(result.status, 0, result.stderr)
+  const content = result.stdout.replace(/\r/g, '')
+  assert.match(content, /^python3 - "bundle\/macos\/OneYes\.app" <<'PY'$/m)
+  assert.match(content, /\nSWIFT\n/)
+  assert.ok(content.endsWith('\nPY\n'))
+  assert.doesNotMatch(content, /(^\s*- name:|^ +(?:SWIFT|PY)$)/m)
+})
