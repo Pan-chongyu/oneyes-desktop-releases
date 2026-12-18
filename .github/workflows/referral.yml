@@ -258,10 +258,9 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          # A CLI-launched tray app has no user activation event. For a retry
-          # only, issue a single LaunchServices open for the visible main
-          # window. Never activate a hidden app or drive later Dock test cases.
-          cat > "$RUNNER_TEMP/FirstWindow.swift" <<'SWIFT'
+          # A command-line tray launch has no foreground activation event.
+          # Observe each clean start. Only the first visible main window can
+          # receive one LaunchServices request, before native Dock assertions.          cat > "$RUNNER_TEMP/FirstWindow.swift" <<'SWIFT'
           import AppKit
           import CoreGraphics
           import Foundation
@@ -317,20 +316,22 @@ jobs:
           failure = ("ONEYES_DOCK_REOPEN_FAILED Main window did not settle: "
                      "expected restored=true minimized=false; "
                      "actual visible=true minimized=false focused=false")
+          import tempfile
+          temp = os.environ["RUNNER_TEMP"]
+          helper = os.path.join(temp, "first-window")
+          subprocess.run(["/usr/bin/xcrun", "swiftc", os.path.join(temp, "FirstWindow.swift"),
+                          "-o", helper], check=True, timeout=120)
           for attempt in range(1, 4):
-              observer = None
-              if attempt > 1:
-                  temp = os.environ["RUNNER_TEMP"]
-                  helper = os.path.join(temp, "first-window")
-                  if attempt == 2:
-                      subprocess.run(["/usr/bin/xcrun", "swiftc", os.path.join(temp, "FirstWindow.swift"),
-                                      "-o", helper], check=True, timeout=120)
+              # A previous crash must not leave an in-progress updater session
+              # or a localhost feed pointing at a fixture which no longer exists.
+              with tempfile.TemporaryDirectory(dir=temp, prefix="oneyes-prefs-") as prefs:
+                  env = dict(os.environ, CFFIXED_USER_HOME=prefs)
                   observer = subprocess.Popen([helper, os.path.realpath(sys.argv[1])])
-              try:
-                  check = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                         text=True, errors="replace", timeout=150)
-              finally:
-                  if observer is not None:
+                  try:
+                      check = subprocess.run(command, env=env, stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, text=True,
+                                             errors="replace", timeout=150)
+                  finally:
                       if observer.poll() is None:
                           observer.terminate()
                       observer.wait(timeout=5)

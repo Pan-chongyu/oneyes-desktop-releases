@@ -84,3 +84,69 @@ jobs:
           observer=$!
           ./Fixture.app/Contents/MacOS/Fixture
           wait "$observer"
+
+  packaged:
+    name: Signed bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            app: OneYes_darwin-aarch64.app.tar.gz
+            archive_sha: 33a3f9a9003582f7cbda274782703f14f2082f77ae9d330ecac0ad23c3f9014e
+            dmg: OneYes_darwin-aarch64.dmg
+            dmg_sha: 08f6ab427d51f91e4cac599852aa540fb06e5204336ecd40d947d253c780cdaf
+          - os: macos-15-intel
+            app: OneYes_darwin-x86_64.app.tar.gz
+            archive_sha: 2e9988ca4b84118200e37af6ff782df6d87ac8d9984ede48a0bb684570094585
+            dmg: OneYes_darwin-x86_64.dmg
+            dmg_sha: eeac966e4836323771b04a3b704e75bd7d02b550e96f5767d59a615856d0306f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the corresponding private test driver
+        uses: actions/checkout@v4
+        with:
+          repository: Pan-chongyu/oneyes-desktop
+          ref: 78cc920a43a3b50f4f75998c39f8d7b6ecc8fb1d
+          ssh-key: ${{ secrets.SOURCE_REPO_DEPLOY_KEY }}
+          persist-credentials: false
+          path: driver
+          sparse-checkout-cone-mode: false
+          sparse-checkout: scripts/smoke-macos-sparkle.py
+      - name: Verify pinned release files
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          DISK: ${{ matrix.dmg }}
+          APP_SHA: ${{ matrix.archive_sha }}
+          DISK_SHA: ${{ matrix.dmg_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.1.210 --pattern "$APP" --pattern "$DISK"
+          echo "$APP_SHA  $APP" | shasum -a 256 -c -
+          echo "$DISK_SHA  $DISK" | shasum -a 256 -c -
+          mkdir -p driver/bundle/macos driver/bundle/dmg
+          tar -xzf "$APP" -C driver/bundle/macos
+          mv "$DISK" driver/bundle/dmg/
+          codesign --verify --deep --strict driver/bundle/macos/OneYes.app
+      - name: Run the complete referral startup step on a real release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import textwrap
+          workflow = Path(".github/workflows/referral.yml").read_text()
+          step = workflow.split("      - name: Smoke test packaged macOS Sparkle startup\n", 1)[1]
+          body = step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+          placeholder = "$" + "{{ matrix.bundle_root }}"
+          assert body.count(placeholder) == 1
+          Path("driver/run-smoke.sh").write_text(textwrap.dedent(body).replace(placeholder, "bundle"))
+          PY
+          cd driver
+          bash -eu -o pipefail run-smoke.sh

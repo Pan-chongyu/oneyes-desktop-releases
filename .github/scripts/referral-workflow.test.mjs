@@ -63,9 +63,14 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
     '        print("COMPILE_HELPER")',
     '        return subprocess.CompletedProcess(command, 0)',
     '    assert command == [sys.executable, "scripts/smoke-macos-sparkle.py", "signed.app"]',
+    '    path = options["env"]["CFFIXED_USER_HOME"]',
+    '    assert os.path.isdir(path) and path not in seen and not any(map(os.path.exists, seen))',
+    '    seen.add(path)',
     '    print("FULL_CHECK")',
     '    code, output = checks.pop(0)',
     '    return subprocess.CompletedProcess(command, code, output)',
+    'seen = set()',
+    'os.environ["RUNNER_TEMP"] = __import__("tempfile").gettempdir()',
     'subprocess.run = launch',
     body
   ].join('\n')
@@ -78,9 +83,9 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
       ['-c', simulate, JSON.stringify(checks)], {encoding:'utf8',timeout:5000})
     assert.equal(result.status, expected, result.stderr)
     assert.equal(result.stdout.split('FULL_CHECK').length - 1, count)
-    assert.equal(result.stdout.split('COMPILE_HELPER').length - 1, count > 1 ? 1 : 0)
-    assert.equal(result.stdout.split('OBSERVER_START').length - 1, count - 1)
-    assert.equal(result.stdout.split('OBSERVER_STOP').length - 1, count - 1)
+    assert.equal(result.stdout.split('COMPILE_HELPER').length - 1, 1)
+    assert.equal(result.stdout.split('OBSERVER_START').length - 1, count)
+    assert.equal(result.stdout.split('OBSERVER_STOP').length - 1, count)
   }
   run([ok], 0, 1)
   run([failure, ok], 0, 2)
