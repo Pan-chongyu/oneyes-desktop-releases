@@ -5,7 +5,7 @@ Official OneYes Desktop installers and signed update manifests. No application s
 
 Personalized installers use the same Windows, native Intel macOS, native Apple Silicon macOS and Linux runners as the stable workflow. `node --test .github/scripts/referral-workflow.test.mjs` checks runner compatibility, signed asset inventory and stable feed isolation before a job is claimed. Keep both platform matrices aligned when runner images are retired.
 
-On macOS, an initial tray launch that produces a visible, unminimized window without focus can run the full signed-bundle smoke test up to three times within one build. Every other test failure stops the job immediately. A successful full check is required before upload.
+On macOS, an initial tray launch that produces a visible, unminimized window without focus can run the full signed-bundle smoke test up to three times within one build. A retry requests a single LaunchServices activation when the exact running bundle first shows its main window. The signed app and its existing first-launch, login, Dock and Sparkle assertions are unchanged. Every other test failure stops the job immediately. A successful full check is required before upload.
 
 The management platform can retry an approved failed job up to three build attempts, preserving its original source commit and invitation attribution. Every dispatch supplies an attempt number to both signed claim and report callbacks; callbacks from older attempts cannot update the new build. Retry through the management platform so the authorization fence and audit trail remain consistent. Personalized releases remain prereleases with `--latest=false` and do not replace stable OTA manifests or appcasts.
 

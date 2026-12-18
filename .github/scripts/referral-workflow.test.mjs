@@ -43,11 +43,25 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
   const body = personalized.match(/python3 - "[^"\n]+\/macos\/OneYes\.app" <<'PY'\r?\n([\s\S]*?)\r?\n          PY/)[1]
     .replace(/^          /gm, '')
   const simulate = [
-    'import json, subprocess, sys, time',
+    'import json, os, subprocess, sys, time',
+    'os.environ["RUNNER_TEMP"] = "/tmp"',
+    'class Observer:',
+    '    def __init__(self, args):',
+    '        assert os.path.basename(args[0]) == "first-window"',
+    '        assert args[1] == os.path.realpath("signed.app")',
+    '        print("OBSERVER_START")',
+    '    def poll(self): return None',
+    '    def terminate(self): print("OBSERVER_STOP")',
+    '    def wait(self, timeout): return 0',
+    'subprocess.Popen = Observer',
     'checks = json.loads(sys.argv[1])',
     'sys.argv = ["-", "signed.app"]',
     'time.sleep = lambda delay: None',
     'def launch(command, **options):',
+    '    if command[:2] == ["/usr/bin/xcrun", "swiftc"]:',
+    '        assert options["check"] is True',
+    '        print("COMPILE_HELPER")',
+    '        return subprocess.CompletedProcess(command, 0)',
     '    assert command == [sys.executable, "scripts/smoke-macos-sparkle.py", "signed.app"]',
     '    print("FULL_CHECK")',
     '    code, output = checks.pop(0)',
@@ -64,6 +78,9 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
       ['-c', simulate, JSON.stringify(checks)], {encoding:'utf8',timeout:5000})
     assert.equal(result.status, expected, result.stderr)
     assert.equal(result.stdout.split('FULL_CHECK').length - 1, count)
+    assert.equal(result.stdout.split('COMPILE_HELPER').length - 1, count > 1 ? 1 : 0)
+    assert.equal(result.stdout.split('OBSERVER_START').length - 1, count - 1)
+    assert.equal(result.stdout.split('OBSERVER_STOP').length - 1, count - 1)
   }
   run([ok], 0, 1)
   run([failure, ok], 0, 2)
@@ -74,4 +91,15 @@ test('macOS only repeats the full packaged smoke test after initial focus loss',
     failure[1].replace('focused=false','focused=true'), 'ONEYES_DOCK_REOPEN_CASE hidden\n' + failure[1],
     'ONEYES_LOGIN_INTERACTIVE\n' + failure[1], failure[1] + 'Traceback (most recent call last):\n'
   ]) run([[1,output],ok], 1, 1)
+})
+
+test('only the exact running bundle with an onscreen main window gets a single activation', () => {
+  const helper = personalized.match(/<<'SWIFT'\r?\n([\s\S]*?)\r?\n          SWIFT/)[1]
+  assert.match(helper, /bundleURL\?\.resolvingSymlinksInPath\(\).path == bundle/)
+  assert.match(helper, /pid.int32Value == app.processIdentifier/)
+  assert.match(helper, /optionOnScreenOnly/)
+  assert.match(helper, /if visible && !app.isTerminated/)
+  assert.match(helper, /request.arguments = \["-a", bundle\]/)
+  assert.equal(helper.split('try request.run()').length, 2)
+  assert.match(helper, /exit\(request.terminationStatus\)/)
 })
