@@ -51,3 +51,50 @@ test('only a complete publication with unique names and matching sizes/digests b
   assert.throws(() => validateInventory(['/release/a.exe'], [{ ...asset, digest: 'sha256:bad' }]));
   assert.throws(() => validateInventory(['/release/a.exe', '/other/a.exe'], [asset, asset]));
 });
+
+const restore = programs.find(program => program.includes('const published = await response.json()'));
+async function restorePublished(changes = {}) {
+  const tag = 'v0.1.127', repo = 'owner/releases';
+  const env = { RELEASE_REPO: repo, RELEASE_TAG: tag };
+  const status = changes.status ?? 200;
+  const info = {
+    tag_name: tag, prerelease: false, draft: false,
+    assets: [{ state: 'uploaded', digest: 'sha256:' + 'a'.repeat(64) }], ...changes.info,
+  };
+  const url = changes.url ?? 'https://github.com/owner/releases/releases/download/v0.1.127/package.delta';
+  const manifest = { version: '0.1.127', platforms: { test: { delta: { url } } }, ...changes.manifest };
+  const exec = Object.getPrototypeOf(async function(){}).constructor;
+  const steps = [];
+  await new exec('env', 'fetch', 'readFileSync', 'appendFileSync', 'releasePlatforms', 'execFileSync',
+    restore.replaceAll('process.env', 'env'))(env,
+    async () => ({ ok: status === 200, status, json: async () => info }),
+    () => JSON.stringify(manifest),
+    (_file, value) => steps.push(value),
+    [{ key: 'test', directory: 'platform' }],
+    (bin, argv) => {
+      assert.equal(bin, 'gh');
+      assert.deepEqual(argv.slice(0, 6), ['release', 'download', tag, '--repo', repo, '--pattern']);
+      assert.equal(argv[7], '--dir');
+      steps.push(argv[8] + '/' + argv[6]);
+    });
+  return steps;
+}
+
+test('post-publication recovery reads the original manifests and exact delta, then verifies the full inventory', async () => {
+  const metadata = ['release/latest.json', 'release/appcast-darwin-x86_64.xml', 'release/appcast-darwin-aarch64.xml'];
+  assert.deepEqual(await restorePublished(), [...metadata, 'release/platform/package.delta', 'existing=true\n']);
+  assert.deepEqual(await restorePublished({manifest: {platforms: {test: {}}}}), [...metadata, 'existing=true\n']);
+  assert.deepEqual(await restorePublished({info: {draft: true}}), []);
+  assert.deepEqual(await restorePublished({status: 404}), []);
+  for (const invalid of [
+    {status: 503}, {info: {prerelease: true}}, {info: {tag_name: 'v0.1.126'}},
+    {info: {assets: [{state: 'uploaded'}]}}, {manifest: {version: '0.1.126'}},
+    {url: 'https://invalid.example/package.delta'},
+    {url: 'https://github.com/owner/releases/releases/download/v0.1.127/*.delta'},
+    {url: 'https://github.com/owner/releases/releases/download/v0.1.127/../package.delta'},
+  ]) await assert.rejects(restorePublished(invalid));
+  assert.equal(workflow.match(/if: steps\.published\.outputs\.existing != 'true'/g)?.length, 3);
+  assert.match(workflow, /if \[\[ "\$PUBLISHED_RECOVERY" == true && "\$draft" != false \]\]; then exit 1; fi/);
+  assert.match(workflow, /if \[\[ "\$PUBLISHED_RECOVERY" != true \]\] && ! gh release view/);
+  assert.match(workflow, /Validate updater manifest[\s\S]*?Publish assets[\s\S]*?if node scripts\/label-github-releases\.mjs; then exit 0; fi\s+done\s+exit 1/);
+});
