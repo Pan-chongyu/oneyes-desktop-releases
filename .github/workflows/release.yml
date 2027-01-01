@@ -202,7 +202,13 @@ jobs:
             -o "APT::Update::Error-Mode=any"
           )
           sudo timeout --signal=TERM --kill-after=30s 5m apt-get "${apt_options[@]}" update
-          sudo env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=30s 10m apt-get "${apt_options[@]}" install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+          gui=(libwebkit2gtk-4.1-dev)
+          if [[ -f scripts/native-dependencies.mjs ]]; then
+            # GTK builds without a web SDK. The bundler still stages helpers
+            # from the runtime package before the final native payload check.
+            gui=(libgtk-3-dev libwebkit2gtk-4.1-0)
+          fi
+          sudo env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=30s 10m apt-get "${apt_options[@]}" install -y build-essential pkg-config "${gui[@]}" \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev \
             patchelf rpm file xvfb dbus-x11
       - run: npm ci
@@ -218,6 +224,15 @@ jobs:
       - name: Install Rust target
         if: matrix.target != ''
         run: rustup target add ${{ matrix.target }}
+      - name: Validate native dependencies and GTK controls
+        if: runner.os == 'Linux' && hashFiles('scripts/native-dependencies.mjs') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run test:native-deps
+          cc -O1 -Werror=implicit-function-declaration src-tauri/tests/gtk_shell.c src-tauri/native/shell.c \
+            $(pkg-config --cflags --libs gtk+-3.0) -lm -o "$RUNNER_TEMP/gtk-test"
+          GDK_BACKEND=x11 G_DEBUG=fatal-criticals timeout 90s xvfb-run -a -s "-screen 0 1680x1050x24" "$RUNNER_TEMP/gtk-test"
       - name: Validate Tauri signing secrets
         shell: bash
         env:
