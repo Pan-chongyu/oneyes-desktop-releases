@@ -98,3 +98,17 @@ test('post-publication recovery reads the original manifests and exact delta, th
   assert.match(workflow, /if \[\[ "\$PUBLISHED_RECOVERY" != true \]\] && ! gh release view/);
   assert.match(workflow, /Validate updater manifest[\s\S]*?Publish assets[\s\S]*?if node scripts\/label-github-releases\.mjs; then exit 0; fi\s+done\s+exit 1/);
 });
+
+test('macOS native tests and Codex helpers share a test-only profile without debug symbols', () => {
+  const steps = workflow.replaceAll('\r\n', '\n').split(/^      - name: /m);
+  const native = steps.find(s => s.startsWith('Test macOS local credentials and encrypted session restart\n'));
+  const codex = steps.find(s => s.startsWith('Verify official Codex desktop HTTP compatibility\n'));
+  assert.equal(workflow.match(/CARGO_PROFILE_TEST_DEBUG/g)?.length, 2);
+  for (const step of [native, codex]) {
+    assert.match(step, /^          CARGO_PROFILE_TEST_DEBUG: "0"$/m);
+    assert.doesNotMatch(step, /continue-on-error|CARGO_PROFILE_TEST_DEBUG_ASSERTIONS/);
+  }
+  assert.match(native, /^        run: cargo test --locked --manifest-path src-tauri\/Cargo\.toml --lib$/m);
+  assert.match(codex, /^        if: matrix\.platform == 'darwin-aarch64' && hashFiles\('scripts\/test-codex-desktop-compat\.mjs'\) != ''$/m);
+  assert.match(codex, /^        run: node scripts\/test-codex-desktop-compat\.mjs$/m);
+});

@@ -293,12 +293,14 @@ jobs:
       - name: Test macOS local credentials and encrypted session restart
         if: runner.os == 'macOS'
         env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
           SPARKLE_FRAMEWORK_PATH: ${{ github.workspace }}/src-tauri
           DYLD_FRAMEWORK_PATH: ${{ github.workspace }}/src-tauri
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
       - name: Verify official Codex desktop HTTP compatibility
         if: matrix.platform == 'darwin-aarch64' && hashFiles('scripts/test-codex-desktop-compat.mjs') != ''
         env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
           SPARKLE_FRAMEWORK_PATH: ${{ github.workspace }}/src-tauri
           DYLD_FRAMEWORK_PATH: ${{ github.workspace }}/src-tauri
         run: node scripts/test-codex-desktop-compat.mjs
